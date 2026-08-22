@@ -69,15 +69,29 @@ function diskFor(path) {
 }
 
 /**
- * Every distinct filesystem this container can see, one entry per device.
+ * Every distinct filesystem this container can see, one entry per volume.
  *
  * Paths come from STATUS_DISK_PATHS (comma-separated `label:path` or plain
  * `path`) plus the always-interesting defaults. A second physical disk shows up
  * here ONLY if it is bind-mounted into the container — mount it read-only at
  * the same path as on the host (e.g. `/mnt/data:/mnt/data:ro`) and it appears
- * automatically. Duplicate filesystems (same device id) are collapsed so a
- * volume that lives on the root disk is not counted twice.
+ * automatically.
+ *
+ * Dedup key is the filesystem GEOMETRY (block size, block count, free blocks),
+ * NOT st_dev: inside a container `/` is an overlay mount with its own synthetic
+ * device id while `/app/uploads` is the underlying volume, so st_dev reports two
+ * devices for what is physically one LVM volume — and the total came out
+ * doubled. Two views of the same volume always agree on size and free space, so
+ * the geometry identifies it reliably. A genuinely separate disk that happens to
+ * match exactly in all three numbers is not realistic (bfree moves constantly).
  */
+function fsKey(path) {
+  try {
+    const s = fs.statfsSync(path);
+    return `${s.bsize}:${s.blocks}:${s.bfree}`;
+  } catch { return null; }
+}
+
 function diskList() {
   const spec = [
     { label: 'root', path: '/' },
@@ -85,14 +99,13 @@ function diskList() {
     ...(config.statusDiskPaths || []),
   ];
   const out = [];
-  const seenDev = new Set();
+  const seen = new Set();
   for (const { label, path } of spec) {
-    let dev;
-    try { dev = String(fs.statSync(path).dev); } catch { continue; }
-    if (seenDev.has(dev)) continue;
+    const key = fsKey(path);
+    if (!key || seen.has(key)) continue;
     const d = diskFor(path);
     if (!d || !d.total) continue;
-    seenDev.add(dev);
+    seen.add(key);
     out.push({ label, path, ...d });
   }
   return out;

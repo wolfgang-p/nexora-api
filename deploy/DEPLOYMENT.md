@@ -578,10 +578,17 @@ docker compose -f deploy/docker-compose.api.yml \
 
 Das Dashboard misst **jedes sichtbare Dateisystem** einzeln: pro Platte ein
 eigener Balken, darüber die Zeile **„Speicher gesamt"**, sobald mehr als eine
-existiert. Dateisysteme auf demselben Gerät (z. B. das Uploads-Volume auf `/`)
-werden über die Device-ID zusammengefasst — kein Doppelzählen. Die Warnschwelle
-gilt **pro Platte** (> 90 % warn, > 96 % krit), damit eine volle Zweitplatte
-nicht in einer Gesamtsumme untergeht.
+existiert. Bei nur einer Platte entfällt die Summenzeile.
+
+Mehrfach-Sichten auf dasselbe Volume werden zusammengefasst — maßgeblich ist
+die **Geometrie** des Dateisystems (Blockgröße, Blockzahl, freie Blöcke), nicht
+die Device-ID: im Container ist `/` ein Overlay-Mount mit eigener, synthetischer
+Device-ID, während `/app/uploads` das darunterliegende Volume ist. Über `st_dev`
+sähen beide wie getrennte Platten aus und dieselben 538 GB würden doppelt
+gezählt.
+
+Die Warnschwelle gilt **pro Platte** (> 90 % warn, > 96 % krit), damit eine
+volle Zweitplatte nicht in einer Gesamtsumme untergeht.
 
 ---
 
