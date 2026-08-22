@@ -1,0 +1,32 @@
+# Zweite Host-Platte im Status-Dashboard sichtbar machen — SONDERFALL.
+#
+# Der Standardweg auf diesem Server ist LVM: neue Platte per `vgextend` in die
+# Volume-Group, `/` wächst online mit (DEPLOYMENT.md, Abschnitt 6b). Dann wird
+# diese Datei NICHT gebraucht — die Platte ist dann Teil von `/`.
+#
+# Nötig ist sie nur, wenn eine Platte bewusst als eigener Mountpoint bestehen
+# bleibt (getrenntes Backup-Ziel, anderer Storage-Tier) oder auf einem Host
+# ohne LVM. Ein Container kann fremde Host-Dateisysteme sonst nicht sehen:
+# statfs() im Container kennt nur, was auch im Container gemountet ist.
+#
+# Nutzung — in ../.env (oder als Shell-Variable) setzen:
+#   DATA_DISK_HOST_PATH=/mnt/data
+#   STATUS_DISK_PATHS=data:/mnt/data
+#
+# und diese Datei beim Start zusätzlich anhängen:
+#   docker compose -f deploy/docker-compose.api.yml \
+#                  -f deploy/docker-compose.disk.yml up -d
+#
+# Der Mount ist read-only — das Dashboard liest ausschließlich die Belegung.
+# Mehrere Platten: pro Platte eine weitere Zeile ergänzen und in
+# STATUS_DISK_PATHS kommasepariert auflisten.
+services:
+  api-blue:
+    volumes:
+      - ${DATA_DISK_HOST_PATH:?DATA_DISK_HOST_PATH muss gesetzt sein}:${DATA_DISK_HOST_PATH}:ro
+  api-green:
+    volumes:
+      - ${DATA_DISK_HOST_PATH:?DATA_DISK_HOST_PATH muss gesetzt sein}:${DATA_DISK_HOST_PATH}:ro
+  meeting-worker:
+    volumes:
+      - ${DATA_DISK_HOST_PATH:?DATA_DISK_HOST_PATH muss gesetzt sein}:${DATA_DISK_HOST_PATH}:ro

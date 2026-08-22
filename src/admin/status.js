@@ -10,7 +10,7 @@
  *   - per-instance health: uptime, version, memory, CPU, event-loop lag, ws
  *   - Redis: ping, memory, clients, version, uptime
  *   - Database: reachability + latency + estimated row counts
- *   - host load: loadavg, cpu%, memory, disk (uploads volume), uptime
+ *   - host load: loadavg, cpu%, memory, disks (every visible filesystem), uptime
  *   - event log: boot / shutdown / deploy events (restart history)
  *   - git/deploy history (from the mounted read-only .git)
  *
@@ -68,8 +68,47 @@ function diskFor(path) {
   } catch { return null; }
 }
 
+/**
+ * Every distinct filesystem this container can see, one entry per device.
+ *
+ * Paths come from STATUS_DISK_PATHS (comma-separated `label:path` or plain
+ * `path`) plus the always-interesting defaults. A second physical disk shows up
+ * here ONLY if it is bind-mounted into the container — mount it read-only at
+ * the same path as on the host (e.g. `/mnt/data:/mnt/data:ro`) and it appears
+ * automatically. Duplicate filesystems (same device id) are collapsed so a
+ * volume that lives on the root disk is not counted twice.
+ */
+function diskList() {
+  const spec = [
+    { label: 'root', path: '/' },
+    { label: 'uploads', path: '/app/uploads' },
+    ...(config.statusDiskPaths || []),
+  ];
+  const out = [];
+  const seenDev = new Set();
+  for (const { label, path } of spec) {
+    let dev;
+    try { dev = String(fs.statSync(path).dev); } catch { continue; }
+    if (seenDev.has(dev)) continue;
+    const d = diskFor(path);
+    if (!d || !d.total) continue;
+    seenDev.add(dev);
+    out.push({ label, path, ...d });
+  }
+  return out;
+}
+
+/** Sum across distinct filesystems — the host's real total capacity. */
+function diskTotals(list) {
+  const total = list.reduce((a, d) => a + d.total, 0);
+  const used = list.reduce((a, d) => a + d.used, 0);
+  const free = list.reduce((a, d) => a + d.free, 0);
+  return { total, used, free, usedPct: total ? used / total * 100 : 0 };
+}
+
 /** This instance's live snapshot. */
 function collectLocal() {
+  const diskSnapshot = diskList();
   const mem = process.memoryUsage();
   const cpu = process.cpuUsage();
   const now = Date.now();
@@ -110,6 +149,10 @@ function collectLocal() {
       memFree: os.freemem(),
       sysUptimeSec: Math.floor(os.uptime()),
     },
+    // `disks` = per-filesystem detail (new), `diskTotal` = sum over all disks.
+    // `disk` stays for backward compatibility with older dashboards/alerts.
+    disks: diskSnapshot,
+    diskTotal: diskTotals(diskSnapshot),
     disk: { uploads: diskFor('/app/uploads'), root: diskFor('/') },
     ts: now,
   };

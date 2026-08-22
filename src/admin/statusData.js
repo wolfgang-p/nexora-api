@@ -325,8 +325,15 @@ function computeHealth({ instances, redis, db, realtime, push, webhooks, schedul
     const heapMax = i.mem?.heapLimit || i.mem?.heapTotal;
     if (heapMax && i.mem.heapUsed / heapMax > 0.9) alerts.push({ level: 'warn', text: `Heap > 90 % auf ${i.instance}` });
     if (i.eventLoopLagMs?.p99 > 200) alerts.push({ level: 'warn', text: `Event-Loop-Lag hoch auf ${i.instance}` });
-    const disk = i.disk?.uploads || i.disk?.root;
-    if (disk && disk.usedPct > 90) alerts.push({ level: 'warn', text: `Disk > 90 % auf ${i.instance}` });
+    // Pro Dateisystem warnen — eine volle Zweitplatte darf nicht in einem
+    // Gesamtwert untergehen. Fallback auf das alte Einzelfeld.
+    const disks = i.disks?.length ? i.disks : [i.disk?.uploads || i.disk?.root].filter(Boolean);
+    for (const d of disks) {
+      if (d.usedPct > 90) {
+        const where = d.label ? `${d.label} (${d.path})` : 'Disk';
+        alerts.push({ level: d.usedPct > 96 ? 'crit' : 'warn', text: `${where} > 90 % auf ${i.instance}` });
+      }
+    }
   }
   if (push && push.successRate != null && push.successRate < 0.8 && (push.sent + push.failed) > 20) {
     alerts.push({ level: 'warn', text: `Push-Erfolgsquote ${(push.successRate * 100).toFixed(0)} %` });

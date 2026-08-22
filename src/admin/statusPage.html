@@ -463,12 +463,21 @@ function infra(d){
   if(db.ok)for(const[t,c]of Object.entries(db.counts||{}))dbh+=kv('~'+t,fmtN(c));
   html+=card('<span class="dot '+(db.ok?'ok':'err')+'"></span>'+ic('database')+'Datenbank',db.ok?dbh:'<div class="empty err-txt">'+esc(db.error||'n/a')+'</div>');
   const hh=freshInst();
-  if(hh){const s=hh.sys,mu=s.memTotal-s.memFree,mp=mu/s.memTotal*100,up=hh.disk&&hh.disk.uploads;
+  if(hh){const s=hh.sys,mu=s.memTotal-s.memFree,mp=mu/s.memTotal*100;
+    // Ein Balken pro Dateisystem (Root, Uploads, zusätzliche Platten) plus
+    // eine Summenzeile über alle Platten. Fallback auf das alte Einzelfeld,
+    // falls eine Instanz noch die vorherige Version fährt.
+    const dl=hh.disks&&hh.disks.length?hh.disks:(hh.disk&&hh.disk.uploads?[{label:'uploads',path:'/app/uploads',...hh.disk.uploads}]:[]);
+    const dt=hh.diskTotal||(dl.length?{total:dl.reduce((a,d)=>a+d.total,0),used:dl.reduce((a,d)=>a+d.used,0),usedPct:0}:null);
+    if(dt&&!dt.usedPct&&dt.total)dt.usedPct=dt.used/dt.total*100;
+    let diskHtml='';
+    if(dl.length>1&&dt)diskHtml+='<div class="kv"><span class="k">Speicher gesamt</span><span class="v">'+fmtBytes(dt.used)+' / '+fmtBytes(dt.total)+'</span></div>'+bar(dt.usedPct,dt.usedPct>90);
+    for(const d of dl)diskHtml+='<div class="kv"><span class="k">'+esc(d.label||d.path)+'<span class="muted mono" style="margin-left:6px;font-size:11px">'+esc(d.path||'')+'</span></span><span class="v">'+fmtBytes(d.used)+' / '+fmtBytes(d.total)+'</span></div>'+bar(d.usedPct,d.usedPct>90);
     html+=card(ic('cpu')+'Host',kv('Host',esc(s.hostname))+
       '<div class="kv"><span class="k">CPU ('+s.cpus+' cores)</span><span class="v">'+s.hostCpuPct.toFixed(1)+'%</span></div>'+bar(s.hostCpuPct,s.hostCpuPct>85)+
       '<div class="kv"><span class="k">RAM</span><span class="v">'+fmtBytes(mu)+' / '+fmtBytes(s.memTotal)+'</span></div>'+bar(mp,mp>90)+
       kv('Load',s.loadavg.map(x=>x.toFixed(2)).join(' / '))+
-      (up?'<div class="kv"><span class="k">Disk</span><span class="v">'+fmtBytes(up.used)+' / '+fmtBytes(up.total)+'</span></div>'+bar(up.usedPct,up.usedPct>90):'')+
+      diskHtml+
       kv('Host-Uptime',fmtDur(s.sysUptimeSec)));}
   html+='</div>';
   html+=card(ic('layers')+'Instanz-Details','<div class="grid">'+instList().map(i=>{

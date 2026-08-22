@@ -28,6 +28,9 @@ x-api-common: &api-common
     - koro-uploads:/app/uploads
     # Read-only git history so /status can show the deploy/commit log.
     - ../.git:/repo/.git:ro
+    # Eine zweite Host-Platte wird NICHT hier gemountet, sondern über
+    # deploy/docker-compose.disk.yml (siehe DEPLOYMENT.md) — so bleibt diese
+    # Datei auf Servern ohne Zweitplatte unverändert lauffähig.
   networks:
     - edge
   depends_on:

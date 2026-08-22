@@ -462,7 +462,9 @@ Das Dashboard (auto-refresh alle 5 s) zeigt **alles auf einen Blick**:
 - **Datenbank** — Erreichbarkeit + Latenz + geschätzte Zeilenzahlen (users,
   conversations, messages, devices, meetings).
 - **Host-Auslastung** — CPU % (alle Cores), RAM, Load (1/5/15), **Disk-Belegung
-  des `uploads`-Volumes**, Host-Uptime.
+  pro Dateisystem** (eigener Balken je Platte, Summenzeile „Speicher gesamt" ab
+  zwei Platten — siehe [6b](#6b-speicher-vergrößern--zweite-festplatte-einbinden)),
+  Host-Uptime.
 - **Event-/Restart-Log** — boot / shutdown / deploy-Events (Restart-Historie).
 - **Git-/Deploy-Historie** — letzte 30 Commits (aus dem read-only gemounteten
   `.git`) + jeder Deploy als Event.
@@ -475,6 +477,111 @@ Build-Arg ins Image (so siehst du auch **Drift**: laufender vs. neuester Commit)
 
 JSON-Rohdaten (z. B. für eigenes Monitoring): `GET /status/data` (gleiches
 Passwort).
+
+---
+
+## 6b. Speicher vergrößern — zweite Festplatte einbinden
+
+Der Server läuft auf **LVM** (`/` liegt auf `ubuntu-vg/ubuntu-lv`). Damit ist
+Plattenplatz ein gelöstes Problem: eine neue Platte wird der Volume-Group
+hinzugefügt und `/` wächst **im laufenden Betrieb** mit. Kein Container-Neustart,
+keine Compose-Änderung, keine Downtime — auch Calls und Meetings laufen durch.
+
+### Vorher prüfen
+
+```bash
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT   # neue Platte finden (z. B. sdb)
+vgs                                          # VG-Name + freier Platz
+lvs                                          # LV-Pfad
+df -hT /
+```
+
+Die Zielplatte **muss leer sein** — `pvcreate` überschreibt sie unwiderruflich:
+
+```bash
+blkid /dev/sdb          # darf NICHTS ausgeben
+wipefs -n /dev/sdb      # -n zeigt nur an, löscht nichts → keine Signatur
+lsblk /dev/sdb          # keine Kinder-Partitionen
+```
+
+Gibt eine dieser drei Zeilen etwas aus, liegen dort Daten — **abbrechen**.
+
+### Erweitern (online, im laufenden Betrieb)
+
+```bash
+pvcreate /dev/sdb                              # Platte als LVM-PV anlegen
+vgextend ubuntu-vg /dev/sdb                    # in die Volume-Group aufnehmen
+lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv # LV auf den gesamten Platz
+resize2fs /dev/ubuntu-vg/ubuntu-lv             # ext4 online vergrößern
+```
+
+> Bei XFS statt ext4: `xfs_growfs /`. Namen (`ubuntu-vg`, `ubuntu-lv`) ggf. aus
+> `vgs`/`lvs` anpassen.
+
+### Kontrolle
+
+```bash
+df -hT /                                       # neue Größe
+vgs; lvs                                       # VSize gewachsen, #PV +1
+docker ps --format '{{.Names}}\t{{.Status}}'    # Uptime UNVERÄNDERT
+```
+
+Die Container-Uptimes dürfen sich nicht zurückgesetzt haben — genau das belegt,
+dass die Aktion ohne Unterbrechung lief.
+
+**Durchgeführt am 22.08.2026:** `/dev/sdb` (500 GB) in `ubuntu-vg` aufgenommen —
+`/` von 46 GB auf 539 GB, Belegung von 94 % auf 8 %. Alle Container liefen
+durch (`koro-api-blue/green`, `koro-meeting-worker`, `koro-redis` bei „Up 4 days").
+
+Das Status-Dashboard zeigt die neue Größe automatisch beim nächsten Refresh —
+die Platte *ist* `/`, es ist also nichts weiter zu konfigurieren.
+
+### Aufräumen, wenn es mal eng wird
+
+```bash
+docker system df                # was belegt überhaupt Platz?
+docker builder prune -f         # Build-Cache — meist der größte Brocken
+du -xhd1 /var/lib | sort -h     # containerd-Snapshots können groß werden
+```
+
+`docker system prune` auf einem Host mit vielen aktiven Stacks eher meiden —
+`builder prune` holt in der Regel den Löwenanteil, ohne etwas zu riskieren.
+
+### Sonderfall: Platte als eigener Mountpoint (kein LVM)
+
+Nur relevant, wenn eine Platte bewusst **getrennt** bleiben soll (eigenes
+Backup-Ziel, anderer Storage-Tier) oder ein Server ohne LVM läuft. Dann sieht
+das Dashboard sie nicht automatisch: Ein Container kennt per `statfs()` **nur
+seine eigenen Mounts**.
+
+```bash
+mkfs.ext4 /dev/sdX && mkdir -p /mnt/data
+echo "UUID=$(blkid -s UUID -o value /dev/sdX) /mnt/data ext4 defaults,nofail 0 2" >> /etc/fstab
+mount -a && df -hT /mnt/data
+```
+
+Damit sie im Dashboard erscheint, in `../.env`:
+
+```bash
+DATA_DISK_HOST_PATH=/mnt/data     # read-only Bind-Mount ins Container-FS
+STATUS_DISK_PATHS=data:/mnt/data  # Label:Pfad, mehrere kommasepariert
+```
+
+und beim Start `deploy/docker-compose.disk.yml` zusätzlich anhängen:
+
+```bash
+docker compose -f deploy/docker-compose.api.yml \
+               -f deploy/docker-compose.disk.yml up -d
+```
+
+### Wie die Host-Karte Platten darstellt
+
+Das Dashboard misst **jedes sichtbare Dateisystem** einzeln: pro Platte ein
+eigener Balken, darüber die Zeile **„Speicher gesamt"**, sobald mehr als eine
+existiert. Dateisysteme auf demselben Gerät (z. B. das Uploads-Volume auf `/`)
+werden über die Device-ID zusammengefasst — kein Doppelzählen. Die Warnschwelle
+gilt **pro Platte** (> 90 % warn, > 96 % krit), damit eine volle Zweitplatte
+nicht in einer Gesamtsumme untergeht.
 
 ---
 

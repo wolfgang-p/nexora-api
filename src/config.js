@@ -48,6 +48,20 @@ module.exports = {
   // Single fixed password (HTTP Basic) for the /status dashboard. When unset,
   // /status is disabled (503) rather than open.
   statusPassword: process.env.STATUS_PASSWORD || null,
+  // Extra filesystems the /status host card should report, beyond `/` and the
+  // uploads volume. Comma-separated, each entry `label:path` or bare `path`
+  // (the basename becomes the label). A second physical disk only shows up if
+  // it is also bind-mounted into the container at that same path.
+  //   STATUS_DISK_PATHS=data:/mnt/data,/mnt/backup
+  statusDiskPaths: (process.env.STATUS_DISK_PATHS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const i = entry.indexOf(':');
+      if (i > 0) return { label: entry.slice(0, i).trim(), path: entry.slice(i + 1).trim() };
+      return { label: entry.replace(/\/+$/, '').split('/').pop() || entry, path: entry };
+    }),
   // Read-only git dir mounted into the container so /status can show the
   // deploy/commit history.
   gitDir: process.env.GIT_DIR || '/repo/.git',
