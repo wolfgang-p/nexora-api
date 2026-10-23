@@ -364,10 +364,18 @@ fi
 # docker-compose.override.yml greift NICHT zuverlässig (z. B. wenn COMPOSE_FILE
 # in der Supabase-.env gesetzt ist) — dann fehlen Kong/Studio die Traefik-Labels
 # und das edge-Netz. Mit explizitem -f ist der Override garantiert aktiv.
-SB_COMPOSE="docker compose -f docker-compose.yml -f docker-compose.override.yml"
+# Seit Supabase 08/2026 ist Envoy das Standard-Gateway (Service `api-gw`); Kong
+# gibt es nur noch als docker-compose.kong.yml. Wir bleiben bei Kong, damit der
+# Container weiter `supabase-kong` heißt (SUPABASE_URL, koroctl, edge-Netz).
+SB_KONG=""
+[ -f "$SUPABASE_STACK/docker-compose.kong.yml" ] && SB_KONG="-f docker-compose.kong.yml"
+SB_COMPOSE="docker compose -f docker-compose.yml $SB_KONG -f docker-compose.override.yml"
 if [ ! -f "$SUPABASE_STACK/docker-compose.override.yml" ]; then
-  SB_COMPOSE="docker compose"   # Fallback, falls (warum auch immer) kein Override da ist
+  SB_COMPOSE="docker compose -f docker-compose.yml $SB_KONG"   # Fallback, falls (warum auch immer) kein Override da ist
 fi
+# Gleiche Datei-Liste auch für manuelles `docker compose` im Supabase-Ordner.
+set_env "$SUPABASE_STACK/.env" COMPOSE_FILE \
+  "docker-compose.yml${SB_KONG:+:docker-compose.kong.yml}$( [ -f "$SUPABASE_STACK/docker-compose.override.yml" ] && echo ':docker-compose.override.yml')"
 
 # WICHTIG: Zuerst NUR die DB hochfahren und auf "healthy" warten. Die Erst-
 # Initialisierung (viele Supabase-Migrationen) kann auf langsamen Disks länger

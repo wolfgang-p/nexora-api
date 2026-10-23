@@ -8,7 +8,9 @@
 #      Traefik, protected by HTTP basic auth. Comment the studio block out if
 #      you prefer to reach Studio only via an SSH tunnel.
 services:
-  kong:
+  # Service-Key ist seit Supabase 08/2026 `api-gw` (vorher `kong`). Mit
+  # docker-compose.kong.yml läuft darunter weiter Kong als `supabase-kong`.
+  api-gw:
     networks:
       - default
       - edge

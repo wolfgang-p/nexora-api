@@ -37,8 +37,11 @@ API_DOMAIN="$API_HOST"; DB_DOMAIN="$DB_HOST"; STUDIO_DOMAIN="$STUDIO_HOST"
 
 API_COMPOSE="docker compose -f $REPO_DIR/deploy/docker-compose.api.yml"
 PROXY_COMPOSE="docker compose -f $REPO_DIR/deploy/docker-compose.proxy.yml"
-SB_COMPOSE="docker compose -f docker-compose.yml -f docker-compose.override.yml"
-[ -f "$SUPABASE_STACK/docker-compose.override.yml" ] || SB_COMPOSE="docker compose"
+# Neuere Supabase-Checkouts: Kong nur noch per docker-compose.kong.yml (Default = Envoy).
+SB_KONG=""
+[ -f "$SUPABASE_STACK/docker-compose.kong.yml" ] && SB_KONG="-f docker-compose.kong.yml"
+SB_COMPOSE="docker compose -f docker-compose.yml $SB_KONG -f docker-compose.override.yml"
+[ -f "$SUPABASE_STACK/docker-compose.override.yml" ] || SB_COMPOSE="docker compose -f docker-compose.yml $SB_KONG"
 
 # ── Farben / Logging mit Zeitstempel ─────────────────────────────────────────
 if [ -t 1 ]; then

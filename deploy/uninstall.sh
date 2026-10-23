@@ -99,12 +99,14 @@ run "Container traefik entfernen" docker rm -f traefik
 # ── 3. Supabase-Stack ────────────────────────────────────────────────────────
 step "Supabase-Stack + Volumes (DB!) entfernen"
 if [ -d "$SUPABASE_STACK" ]; then
+  SB_KONG=""
+  [ -f "$SUPABASE_STACK/docker-compose.kong.yml" ] && SB_KONG="-f docker-compose.kong.yml"
   if [ -f "$SUPABASE_STACK/docker-compose.override.yml" ]; then
     run_sh "compose down -v (supabase, mit Override)" \
-      "cd '$SUPABASE_STACK' && docker compose -f docker-compose.yml -f docker-compose.override.yml down -v --remove-orphans"
+      "cd '$SUPABASE_STACK' && docker compose -f docker-compose.yml $SB_KONG -f docker-compose.override.yml down -v --remove-orphans"
   else
     run_sh "compose down -v (supabase)" \
-      "cd '$SUPABASE_STACK' && docker compose down -v --remove-orphans"
+      "cd '$SUPABASE_STACK' && docker compose -f docker-compose.yml $SB_KONG down -v --remove-orphans"
   fi
 else
   warn "$SUPABASE_STACK nicht vorhanden — Supabase per Name aufräumen."
