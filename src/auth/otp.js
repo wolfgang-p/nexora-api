@@ -380,7 +380,11 @@ async function refresh(req, res) {
     .eq('refresh_token_hash', hash)
     .maybeSingle();
 
-  if (!sess) return unauthorized(res, 'Invalid refresh token');
+  // Unknown token: never issued by this database (e.g. after a server move /
+  // fresh DB) or long pruned. It can never become valid again, so tell the
+  // client to sign out — otherwise it treats the 401 as transient and stays
+  // stuck on a dead session forever.
+  if (!sess) return unauthorized(res, 'Invalid refresh token', { code: 'session_revoked' });
 
   // THE PRESENTED TOKEN WAS ALREADY ROTATED OUT.
   //
