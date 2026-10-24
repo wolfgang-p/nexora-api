@@ -94,6 +94,67 @@ async function messagebird(to, body) {
 }
 
 /**
+ * Twilio Verify — login OTPs without own sender numbers.
+ *
+ * When TWILIO_VERIFY_SERVICE_SID is set, Twilio generates, sends and checks
+ * the code itself, using its own pre-registered senders per country (e.g.
+ * Austria rejects foreign long codes and unregistered alpha IDs). Our server
+ * then never sees the code and the `otps` table is unused for these logins.
+ */
+function verifyEnabled() {
+  return !!process.env.TWILIO_VERIFY_SERVICE_SID;
+}
+
+async function twilioVerify(path, params) {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const tok = process.env.TWILIO_AUTH_TOKEN;
+  const svc = process.env.TWILIO_VERIFY_SERVICE_SID;
+  if (!sid || !tok || !svc) throw new Error('TWILIO_* / TWILIO_VERIFY_SERVICE_SID env vars missing');
+
+  const auth = Buffer.from(`${sid}:${tok}`).toString('base64');
+  const res = await fetch(`https://verify.twilio.com/v2/Services/${svc}/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${auth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams(params).toString(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  return { status: res.status, json };
+}
+
+/** Starts a verification (Twilio sends the code). Throws with `.code` = Twilio error code. */
+async function startVerification(to) {
+  const { status, json } = await twilioVerify('Verifications', { To: to, Channel: 'sms' });
+  if (status >= 400) {
+    console.error(`[sms:verify] HTTP ${status}: ${json.code || ''} ${String(json.message || '').slice(0, 200)}`);
+    const err = new Error(`twilio verify ${status}`);
+    err.code = json.code || null;
+    throw err;
+  }
+  return { mode: 'verify', sid: json.sid || null };
+}
+
+/**
+ * Checks a code against the pending verification.
+ * Returns 'approved' | 'invalid' | 'expired' | 'too_many'.
+ */
+async function checkVerification(to, code) {
+  const { status, json } = await twilioVerify('VerificationCheck', { To: to, Code: code });
+  // 404/20404: no pending verification (expired, already approved, or never started).
+  if (status === 404) return 'expired';
+  // 429/60202: max check attempts reached for this verification.
+  if (status === 429 || json.code === 60202) return 'too_many';
+  if (status >= 400) {
+    console.error(`[sms:verify] check HTTP ${status}: ${json.code || ''} ${String(json.message || '').slice(0, 200)}`);
+    throw new Error(`twilio verify check ${status}`);
+  }
+  return json.status === 'approved' ? 'approved' : 'invalid';
+}
+
+/**
  * Send an arbitrary SMS body. Same provider plumbing as `sendOtp` but
  * exposed for non-OTP flows like workspace invitations. Throws on
  * delivery failure; returns the provider's metadata on success.
@@ -111,4 +172,4 @@ async function sendSms(phoneE164, body) {
   throw new Error(`Unknown SMS_PROVIDER: ${provider}`);
 }
 
-module.exports = { sendOtp, sendSms };
+module.exports = { sendOtp, sendSms, verifyEnabled, startVerification, checkVerification };

@@ -6,11 +6,12 @@ const { signAccess } = require('./jwt');
 const { audit } = require('../util/audit');
 const { readJson, ok, created, badRequest, unauthorized, forbidden, serverError } = require('../util/response');
 const { check, send429, clientIp } = require('../middleware/rateLimit');
-const { sendOtp } = require('../sms');
+const { sendOtp, verifyEnabled, startVerification, checkVerification } = require('../sms');
 const config = require('../config');
 
 const OTP_LENGTH = 6;
 const OTP_TTL_SECONDS = 5 * 60;
+const VERIFY_TTL_SECONDS = 10 * 60; // Twilio Verify default code lifetime
 const MAX_ATTEMPTS = 5;
 const OTP_PEPPER = config.jwt.secret; // derive pepper from jwt secret for convenience
 
@@ -59,6 +60,21 @@ async function requestOtp(req, res) {
     { key: `otp:ip:${ip}`,            max: 30, windowMs: 60 * 60 * 1000 },
   ]);
   if (!rlimit.ok) return send429(res, rlimit);
+
+  // Twilio Verify: Twilio generates + sends the code and enforces its own
+  // per-number send limits, so no otps row is written here.
+  if (verifyEnabled()) {
+    try {
+      await startVerification(phone);
+    } catch (err) {
+      console.error('[sms:send failed]', err?.message || String(err));
+      // 60203: max send attempts reached · 60200: invalid parameter (phone)
+      if (err?.code === 60203) return badRequest(res, 'Too many OTP requests. Try again later.');
+      if (err?.code === 60200) return badRequest(res, 'Invalid phone number (E.164 required)');
+      return serverError(res, 'SMS delivery failed. Please try again.');
+    }
+    return ok(res, { ok: true, expires_in: VERIFY_TTL_SECONDS });
+  }
 
   // Additional DB-level guard: max 3 active OTPs in the last 15 minutes.
   const { count } = await supabase
@@ -129,6 +145,17 @@ async function verifyOtp(req, res) {
   const isReview = isReviewPhone(phone);
   if (isReview) {
     if (code !== config.review.otp) return unauthorized(res, 'Invalid code');
+  } else if (verifyEnabled()) {
+    // Twilio Verify checks the code and caps wrong attempts per verification.
+    let result;
+    try {
+      result = await checkVerification(phone, code);
+    } catch (err) {
+      return serverError(res, 'Could not verify code', err);
+    }
+    if (result === 'expired') return unauthorized(res, 'OTP expired or not found');
+    if (result === 'too_many') return unauthorized(res, 'Too many attempts');
+    if (result !== 'approved') return unauthorized(res, 'Invalid code');
   } else {
     // Pull latest active OTP for this phone
     const { data: otp } = await supabase

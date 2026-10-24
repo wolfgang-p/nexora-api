@@ -475,6 +475,7 @@ printf '  %sAlle sind optional — einfach Enter drücken, um sie leer zu lassen
 TWILIO_ACCOUNT_SID="$(ask TWILIO_ACCOUNT_SID 'Twilio Account SID (SMS-OTP-Versand)')"
 TWILIO_AUTH_TOKEN="$(ask TWILIO_AUTH_TOKEN 'Twilio Auth Token' secret)"
 TWILIO_FROM="$(ask TWILIO_FROM 'Twilio Absendernummer oder Alpha-Sender-ID')"
+TWILIO_VERIFY_SERVICE_SID="$(ask TWILIO_VERIFY_SERVICE_SID 'Twilio Verify Service-SID (VA…) für Login-OTPs — empfohlen, z. B. nötig für AT')"
 EXPO_ACCESS_TOKEN="$(ask EXPO_ACCESS_TOKEN 'Expo Access Token für Push (optional, höheres Rate-Limit)' secret)"
 OPENAI_API_KEY="$(ask OPENAI_API_KEY 'OpenAI API Key (KI-Features, AI_PROVIDER=openai)' secret)"
 TURN_TOKEN="$(ask TURN_TOKEN 'TURN-Token (WebRTC Relay-Credentials)' secret)"
@@ -505,6 +506,7 @@ TWILIO_ACCOUNT_SID=$TWILIO_ACCOUNT_SID
 TWILIO_AUTH_TOKEN=$TWILIO_AUTH_TOKEN
 TWILIO_FROM=$TWILIO_FROM
 TWILIO_STATUS_CALLBACK=https://$API_DOMAIN/sms/twilio-status
+TWILIO_VERIFY_SERVICE_SID=$TWILIO_VERIFY_SERVICE_SID
 
 # ── Media ────────────────────────────────────────────────────────────
 MEDIA_BUCKET=koro-media
